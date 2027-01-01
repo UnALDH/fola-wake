@@ -3,11 +3,13 @@ dist/
 bin/
 obj/
 legacy/
+release-stage/
 *.exe
 *.dll
 *.pdb
 *.zip
 *.7z
+*.sha256
 
 # IDE / 编辑器 / 本地临时文件
 .vs/

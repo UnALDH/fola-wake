@@ -65,14 +65,14 @@ namespace FolaWake
                     Save(defaults, path);
                     if (logger != null)
                     {
-                        logger("已自动生成默认配置文件 (config.json)");
+                        logger(I18n.T("已自动生成默认配置文件 (config.json)", "Created default configuration file (config.json)."));
                     }
                 }
                 catch (Exception ex)
                 {
                     if (logger != null)
                     {
-                        logger("写入默认配置失败: " + ex.Message);
+                        logger(I18n.T("写入默认配置失败: ", "Failed to write default config: ") + ex.Message);
                     }
                 }
                 return defaults;
@@ -103,7 +103,7 @@ namespace FolaWake
             {
                 if (logger != null)
                 {
-                    logger("解析 config.json 失败，将使用默认配置: " + ex.Message);
+                    logger(I18n.T("解析 config.json 失败，将使用默认配置: ", "Failed to parse config.json, using default config: ") + ex.Message);
                 }
                 return defaults;
             }

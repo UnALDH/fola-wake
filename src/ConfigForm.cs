@@ -29,7 +29,7 @@ namespace FolaWake
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = Color.FromArgb(24, 26, 32);
             ForeColor = Color.FromArgb(230, 234, 240);
-            Font = new Font("Microsoft YaHei UI", 9.5f);
+            Font = new Font(I18n.IsChinese ? "Microsoft YaHei UI" : "Segoe UI", 9.5f);
 
             Panel bottomBar = new Panel();
             bottomBar.Dock = DockStyle.Bottom;
@@ -133,7 +133,7 @@ namespace FolaWake
                 AppConfig parsed = serializer.Deserialize<AppConfig>(raw);
                 if (parsed == null)
                 {
-                    throw new InvalidOperationException("JSON content is empty.");
+                    throw new InvalidOperationException(I18n.T("JSON 内容不能为空。", "JSON content is empty."));
                 }
             }
             catch (Exception ex)

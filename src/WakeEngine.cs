@@ -39,10 +39,12 @@ namespace FolaWake
 
         public string ActiveRecognizerName { get; private set; }
         public string ActiveCultureName { get; private set; }
+        public string[] ActiveWakeWords { get; private set; }
 
         public WakeEngine(AppConfig config)
         {
             _config = config;
+            ActiveWakeWords = new string[0];
         }
 
         public void ReloadConfig(AppConfig newConfig)
@@ -67,7 +69,9 @@ namespace FolaWake
                 if (selected == null)
                 {
                     throw new InvalidOperationException(
-                        "未找到可用的 Windows 本地离线语音识别引擎。请在“Windows 设置 -> 时间和语言 -> 语音”中安装中文或英文语音包后重试。");
+                        I18n.T(
+                            "未找到可用的 Windows 本地离线语音识别引擎。请在“Windows 设置 -> 时间和语言 -> 语音”中安装中文或英文语音包后重试。",
+                            "No available Windows offline speech recognizer was found. Please install an English or Chinese speech pack in Windows Settings -> Time & language -> Speech, then try again."));
                 }
 
                 ActiveRecognizerName = selected.Description;
@@ -82,8 +86,14 @@ namespace FolaWake
                     _recognizer.Dispose();
                     _recognizer = null;
                     throw new InvalidOperationException(
-                        "当前语音引擎 (" + selected.Culture.Name + ") 无法加载任何唤醒词，请在 config.json 中添加与系统语音包匹配的唤醒词。");
+                        string.Format(
+                            I18n.T(
+                                "当前语音引擎 ({0}) 无法加载任何唤醒词，请在 config.json 中添加与系统语音包匹配的唤醒词。",
+                                "The current speech engine ({0}) could not load any wake words. Please add wake words matching your system speech pack in config.json."),
+                            selected.Culture.Name));
                 }
+
+                ActiveWakeWords = loadedWords.ToArray();
 
                 // 加载背景听写语法吸收日常语音，大幅降低误唤醒概率
                 try
@@ -94,7 +104,7 @@ namespace FolaWake
                 }
                 catch (Exception ex)
                 {
-                    Log("背景抗误触语法已跳过: " + ex.Message);
+                    Log(I18n.T("背景抗误触语法已跳过: ", "Background anti-false-trigger grammar skipped: ") + ex.Message);
                 }
 
                 _recognizer.SpeechRecognized += OnSpeechRecognized;
@@ -104,10 +114,14 @@ namespace FolaWake
                 _recognizer.RecognizeAsync(RecognizeMode.Multiple);
                 _isListening = true;
 
-                Log(string.Format("离线监听已启动 | 引擎: {0} ({1}) | 唤醒词: {2}",
+                string[] displayWords = FilterDisplayWakeWords(ActiveWakeWords);
+                Log(string.Format(
+                    I18n.T(
+                        "离线监听已启动 | 引擎: {0} ({1}) | 唤醒词: {2}",
+                        "Offline listening started | Engine: {0} ({1}) | Wake words: {2}"),
                     ActiveRecognizerName,
                     ActiveCultureName,
-                    string.Join(" / ", loadedWords.ToArray())));
+                    string.Join(" / ", displayWords)));
                 NotifyStateChanged(true);
             }
         }
@@ -121,7 +135,7 @@ namespace FolaWake
                 if (_isListening)
                 {
                     _isListening = false;
-                    Log("离线语音监听已暂停。");
+                    Log(I18n.T("离线语音监听已暂停。", "Offline voice listening paused."));
                     NotifyStateChanged(false);
                 }
             }
@@ -181,7 +195,7 @@ namespace FolaWake
                     }
                     catch
                     {
-                        Log("跳过当前语音引擎不支持的唤醒词: " + word);
+                        Log(I18n.T("跳过当前语音引擎不支持的唤醒词: ", "Skipped wake word unsupported by current speech engine: ") + word);
                     }
                 }
                 return accepted;
@@ -250,19 +264,41 @@ namespace FolaWake
 
             if (result.Count == 0)
             {
-                Log("当前为非中文语音引擎且配置中未包含拉丁字母唤醒词，已自动回退使用 Hey Fola / Fola。");
+                Log(I18n.T(
+                    "当前为非中文语音引擎且配置中未包含拉丁字母唤醒词，已自动回退使用 Hey Fola / Fola。",
+                    "Non-Chinese speech engine detected with no Latin wake words configured; falling back to Hey Fola / Fola."));
                 result.Add("Hey Fola");
                 result.Add("Fola");
             }
             return result;
         }
 
-        private static bool ContainsCjk(string text)
+        public static string[] FilterDisplayWakeWords(string[] words)
         {
+            if (words == null || words.Length == 0) return new string[0];
+            if (I18n.IsChinese) return words;
+
+            List<string> latinOnly = new List<string>();
+            for (int i = 0; i < words.Length; i++)
+            {
+                string w = words[i];
+                if (!string.IsNullOrWhiteSpace(w) && !ContainsCjk(w))
+                {
+                    latinOnly.Add(w.Trim());
+                }
+            }
+            return latinOnly.Count > 0 ? latinOnly.ToArray() : words;
+        }
+
+        public static bool ContainsCjk(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return false;
             for (int i = 0; i < text.Length; i++)
             {
                 char c = text[i];
-                if (c >= 0x4E00 && c <= 0x9FFF)
+                if ((c >= 0x4E00 && c <= 0x9FFF) ||
+                    (c >= 0x3400 && c <= 0x4DBF) ||
+                    (c >= 0xF900 && c <= 0xFAFF))
                 {
                     return true;
                 }
@@ -286,7 +322,9 @@ namespace FolaWake
                     if ((now - _lastTrigger).TotalSeconds >= _config.CooldownSeconds)
                     {
                         _lastTrigger = now;
-                        Log(string.Format("命中唤醒词: \"{0}\" (置信度: {1:0.00})", text, conf));
+                        Log(string.Format(
+                            I18n.T("命中唤醒词: \"{0}\" (置信度: {1:0.00})", "Wake word matched: \"{0}\" (confidence: {1:0.00})"),
+                            text, conf));
                         EventHandler<WakeDetectedEventArgs> handler = WakeDetected;
                         if (handler != null)
                         {
@@ -295,18 +333,25 @@ namespace FolaWake
                     }
                     else
                     {
-                        Log(string.Format("冷却中忽略重复唤醒: \"{0}\" ({1:0.00})", text, conf));
+                        Log(string.Format(
+                            I18n.T("冷却中忽略重复唤醒: \"{0}\" ({1:0.00})", "Ignored duplicate wake during cooldown: \"{0}\" ({1:0.00})"),
+                            text, conf));
                     }
                 }
                 else
                 {
-                    Log(string.Format("疑似唤醒词 \"{0}\" 置信度偏低 ({1:0.00} < {2:0.00})，已忽略",
+                    Log(string.Format(
+                        I18n.T(
+                            "疑似唤醒词 \"{0}\" 置信度偏低 ({1:0.00} < {2:0.00})，已忽略",
+                            "Possible wake word \"{0}\" below confidence threshold ({1:0.00} < {2:0.00}), ignored"),
                         text, conf, _config.ConfidenceThreshold));
                 }
             }
             else if (_config.LogBackgroundSpeech)
             {
-                Log(string.Format("[背景] {0} ({1:0.00})", text, conf));
+                Log(string.Format(
+                    I18n.T("[背景] {0} ({1:0.00})", "[Background] {0} ({1:0.00})"),
+                    text, conf));
             }
         }
 
@@ -319,11 +364,17 @@ namespace FolaWake
 
                 if (e.Error != null)
                 {
-                    Log("麦克风或语音引擎中断 (" + e.Error.Message + ")，3 秒后尝试自动重连...");
+                    Log(string.Format(
+                        I18n.T(
+                            "麦克风或语音引擎中断 ({0})，3 秒后尝试自动重连...",
+                            "Microphone or speech engine interrupted ({0}), retrying in 3s..."),
+                        e.Error.Message));
                 }
                 else
                 {
-                    Log("语音识别流意外结束（可能由设备切换/休眠引起），3 秒后尝试自动重连...");
+                    Log(I18n.T(
+                        "语音识别流意外结束（可能由设备切换/休眠引起），3 秒后尝试自动重连...",
+                        "Speech recognition stream ended unexpectedly (possibly due to device switch or sleep), retrying in 3s..."));
                 }
 
                 CleanupRecognizerInternal();
@@ -347,7 +398,11 @@ namespace FolaWake
                     }
                     catch (Exception ex)
                     {
-                        Log("自动重连麦克风失败: " + ex.Message + "（右键托盘“恢复监听”可重试）");
+                        Log(string.Format(
+                            I18n.T(
+                                "自动重连麦克风失败: {0}（右键托盘“恢复监听”可重试）",
+                                "Automatic microphone reconnect failed: {0} (right-click tray icon -> Resume Listening to retry)"),
+                            ex.Message));
                     }
                 });
             }

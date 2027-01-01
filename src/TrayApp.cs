@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -20,6 +21,7 @@ namespace FolaWake
         private readonly NotifyIcon _trayIcon;
         private readonly ContextMenuStrip _contextMenu;
         private readonly LogForm _logForm;
+        private ConfigForm _activeConfigForm;
         private readonly ToolStripMenuItem _menuStatus;
         private readonly ToolStripMenuItem _menuToggle;
         private readonly ToolStripMenuItem _menuTest;
@@ -31,13 +33,20 @@ namespace FolaWake
         private readonly ToolStripMenuItem _menuExit;
         private readonly Icon _iconActive;
         private readonly Icon _iconPaused;
+        private EventWaitHandle _showWindowEvent;
+        private RegisteredWaitHandle _showWindowWaitHandle;
 
         [DllImport("user32.dll", CharSet = CharSet.Auto)]
         private static extern bool DestroyIcon(IntPtr handle);
 
-        public TrayApp()
+        public TrayApp(bool startMinimized)
         {
+            List<string> bootLogs = new List<string>();
+            _config = AppConfig.LoadOrCreate(delegate(string m) { bootLogs.Add(m); });
+            I18n.Apply(_config.UiLanguage);
+
             _logForm = new LogForm();
+            _logForm.ToggleListenRequested += delegate { ToggleListening(); };
             _logForm.TestWakeRequested += delegate { TriggerManualWake(); };
             _logForm.OpenConfigRequested += delegate { OpenConfigFile(); };
             _logForm.ReloadConfigRequested += delegate { ReloadConfig(); };
@@ -47,10 +56,12 @@ namespace FolaWake
             _iconActive = (embeddedIcon != null) ? embeddedIcon : CreateMicTrayIcon(Color.FromArgb(34, 197, 94));
             _iconPaused = CreateMicTrayIcon(Color.FromArgb(148, 163, 184));
             _logForm.Icon = _iconActive;
-
-            _config = AppConfig.LoadOrCreate(Log);
-            I18n.Apply(_config.UiLanguage);
             _logForm.ApplyLanguage();
+
+            for (int i = 0; i < bootLogs.Count; i++)
+            {
+                Log(bootLogs[i]);
+            }
 
             _contextMenu = new ContextMenuStrip();
             ContextMenuStrip menu = _contextMenu;
@@ -101,7 +112,7 @@ namespace FolaWake
 
             _trayIcon = new NotifyIcon();
             _trayIcon.Icon = _iconPaused;
-            _trayIcon.Text = "FolaWake - 本地离线语音唤醒";
+            _trayIcon.Text = TruncateTip(I18n.T("FolaWake - 本地离线语音唤醒", "FolaWake - Local Offline Voice Wake"));
             _trayIcon.ContextMenuStrip = menu;
             _trayIcon.Visible = true;
             _trayIcon.DoubleClick += delegate { ShowLogForm(); };
@@ -115,14 +126,38 @@ namespace FolaWake
             };
 
             SystemEvents.PowerModeChanged += OnPowerModeChanged;
-            StartListening(true);
+            RegisterSecondInstanceWakeListener();
+            StartListening(true, startMinimized);
+
+            // 手动启动时默认展示主控制面板，避免用户不知道是否已打开；开机自启 (--minimized) 则静默进托盘
+            if (!startMinimized)
+            {
+                ShowLogForm();
+            }
+        }
+
+        private void RegisterSecondInstanceWakeListener()
+        {
+            try
+            {
+                _showWindowEvent = new EventWaitHandle(false, EventResetMode.AutoReset, Program.WakeWindowEventName);
+                _showWindowWaitHandle = ThreadPool.RegisterWaitForSingleObject(
+                    _showWindowEvent,
+                    delegate { RunOnUiThread(ShowLogForm); },
+                    null,
+                    -1,
+                    false);
+            }
+            catch { }
         }
 
         private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
         {
             if (e.Mode == PowerModes.Resume)
             {
-                Log("检测到系统从休眠恢复，3 秒后刷新麦克风监听...");
+                Log(I18n.T(
+                    "检测到系统从休眠恢复，3 秒后刷新麦克风监听...",
+                    "System resume from sleep detected, refreshing microphone listener in 3s..."));
                 ThreadPool.QueueUserWorkItem(delegate
                 {
                     Thread.Sleep(3000);
@@ -136,7 +171,7 @@ namespace FolaWake
                             }
                             catch (Exception ex)
                             {
-                                Log("休眠恢复重连失败: " + ex.Message);
+                                Log(I18n.T("休眠恢复重连失败: ", "Failed to reconnect after sleep resume: ") + ex.Message);
                             }
                         }
                     });
@@ -157,7 +192,7 @@ namespace FolaWake
             }
         }
 
-        private void StartListening(bool isStartup)
+        private void StartListening(bool isStartup, bool silentOnError)
         {
             try
             {
@@ -165,23 +200,35 @@ namespace FolaWake
                 UpdateUiState(true);
                 if (isStartup && _config.ShowTrayBalloonOnWake)
                 {
-                    string preview = _config.WakeWords.Length > 0 ? _config.WakeWords[0] : "Fola";
+                    string[] displayWords = GetDisplayWakeWords();
+                    string preview = displayWords.Length > 0 ? displayWords[0] : "Fola";
                     _trayIcon.ShowBalloonTip(
                         2500,
-                        "FolaWake 已在托盘就绪",
-                        string.Format("100% 本地离线监听中，直接喊 \"{0}\" 即可唤醒语音。", preview),
+                        I18n.T("FolaWake 已在托盘就绪", "FolaWake Ready in Tray"),
+                        string.Format(
+                            I18n.T(
+                                "100% 本地离线监听中，直接喊 \"{0}\" 即可唤醒语音。",
+                                "100% offline listening active. Say \"{0}\" to wake voice mode."),
+                            preview),
                         ToolTipIcon.Info);
                 }
             }
             catch (Exception ex)
             {
                 UpdateUiState(false);
-                Log("启动监听失败: " + ex.Message);
+                Log(I18n.T("启动监听失败: ", "Failed to start listening: ") + ex.Message);
                 if (_config.ShowTrayBalloonOnWake)
                 {
-                    _trayIcon.ShowBalloonTip(4000, "FolaWake 启动失败", ex.Message, ToolTipIcon.Error);
+                    _trayIcon.ShowBalloonTip(
+                        4000,
+                        I18n.T("FolaWake 启动失败", "FolaWake Start Failed"),
+                        ex.Message,
+                        ToolTipIcon.Error);
                 }
-                ShowLogForm();
+                if (!silentOnError)
+                {
+                    ShowLogForm();
+                }
             }
         }
 
@@ -194,7 +241,7 @@ namespace FolaWake
             }
             else
             {
-                StartListening(false);
+                StartListening(false, false);
             }
         }
 
@@ -215,7 +262,9 @@ namespace FolaWake
                         {
                             _trayIcon.ShowBalloonTip(
                                 2000,
-                                result.Success ? "已唤醒 (" + e.Phrase + ")" : "唤醒提示",
+                                result.Success
+                                    ? string.Format(I18n.T("已唤醒 ({0})", "Woke ({0})"), e.Phrase)
+                                    : I18n.T("唤醒提示", "Wake Notice"),
                                 result.Message,
                                 result.Success ? ToolTipIcon.Info : ToolTipIcon.Warning);
                         });
@@ -232,13 +281,13 @@ namespace FolaWake
         {
             if (Interlocked.CompareExchange(ref _activating, 1, 0) != 0) return;
             AppConfig snapshot = _config;
-            Log("手动触发测试唤醒...");
+            Log(I18n.T("手动触发测试唤醒...", "Triggering manual wake test..."));
             ThreadPool.QueueUserWorkItem(delegate
             {
                 try
                 {
                     ActivationResult result = WindowActivator.ActivateVoice(snapshot, Log);
-                    Log("测试结果: " + result.Message);
+                    Log(I18n.T("测试结果: ", "Test result: ") + result.Message);
                 }
                 finally
                 {
@@ -249,6 +298,14 @@ namespace FolaWake
 
         private void OpenConfigFile()
         {
+            if (_activeConfigForm != null && !_activeConfigForm.IsDisposed)
+            {
+                _activeConfigForm.TopMost = true;
+                _activeConfigForm.Activate();
+                _activeConfigForm.TopMost = false;
+                return;
+            }
+
             string path = AppConfig.GetConfigPath();
             if (!System.IO.File.Exists(path))
             {
@@ -258,14 +315,26 @@ namespace FolaWake
             {
                 using (ConfigForm form = new ConfigForm(path))
                 {
+                    _activeConfigForm = form;
                     form.Icon = _iconActive;
                     form.ConfigSaved += delegate { ReloadConfig(); };
-                    form.ShowDialog();
+                    if (_logForm != null && !_logForm.IsDisposed && _logForm.Visible)
+                    {
+                        form.ShowDialog(_logForm);
+                    }
+                    else
+                    {
+                        form.ShowDialog();
+                    }
                 }
             }
             catch (Exception ex)
             {
                 Log(I18n.T("打开配置编辑器失败: ", "Failed to open config editor: ") + ex.Message);
+            }
+            finally
+            {
+                _activeConfigForm = null;
             }
         }
 
@@ -319,24 +388,48 @@ namespace FolaWake
 
         private void ShowLogForm()
         {
+            if (_logForm == null || _logForm.IsDisposed) return;
+
+            if (_activeConfigForm != null && !_activeConfigForm.IsDisposed && _activeConfigForm.Visible)
+            {
+                _activeConfigForm.TopMost = true;
+                _activeConfigForm.Activate();
+                _activeConfigForm.TopMost = false;
+                return;
+            }
+
             if (_logForm.Visible)
             {
                 if (_logForm.WindowState == FormWindowState.Minimized)
                 {
                     _logForm.WindowState = FormWindowState.Normal;
                 }
+                _logForm.TopMost = true;
                 _logForm.Activate();
+                _logForm.TopMost = false;
             }
             else
             {
                 _logForm.Show();
+                _logForm.WindowState = FormWindowState.Normal;
+                _logForm.TopMost = true;
                 _logForm.Activate();
+                _logForm.TopMost = false;
             }
+        }
+
+        private string[] GetDisplayWakeWords()
+        {
+            string[] source = (_engine != null && _engine.ActiveWakeWords != null && _engine.ActiveWakeWords.Length > 0)
+                ? _engine.ActiveWakeWords
+                : _config.WakeWords;
+            return WakeEngine.FilterDisplayWakeWords(source);
         }
 
         private void UpdateUiState(bool listening)
         {
-            string primaryWord = (_config.WakeWords != null && _config.WakeWords.Length > 0) ? _config.WakeWords[0] : "Fola";
+            string[] displayWords = GetDisplayWakeWords();
+            string primaryWord = displayWords.Length > 0 ? displayWords[0] : "Fola";
             if (listening)
             {
                 _trayIcon.Icon = _iconActive;
@@ -344,13 +437,13 @@ namespace FolaWake
                 _menuStatus.Text = I18n.T("● 监听中 (" + primaryWord + ")", "● Listening (" + primaryWord + ")");
                 _menuToggle.Text = I18n.T("暂停监听", "Pause Listening");
                 _logForm.SetStatus(
-                    I18n.T("● 本地离线监听中 | 唤醒词: ", "● Offline Listening | Wake words: ") + string.Join(" / ", _config.WakeWords),
+                    I18n.T("● 本地离线监听中 | 唤醒词: ", "● Offline Listening | Wake words: ") + string.Join(" / ", displayWords),
                     true);
             }
             else
             {
                 _trayIcon.Icon = _iconPaused;
-                _trayIcon.Text = I18n.T("FolaWake - 已暂停", "FolaWake - Paused");
+                _trayIcon.Text = TruncateTip(I18n.T("FolaWake - 已暂停", "FolaWake - Paused"));
                 _menuStatus.Text = I18n.T("○ 已暂停", "○ Paused");
                 _menuToggle.Text = I18n.T("恢复监听", "Resume Listening");
                 _logForm.SetStatus(
@@ -375,8 +468,24 @@ namespace FolaWake
                     if (key == null) return false;
                     object val = key.GetValue(RunValueName);
                     if (val == null) return false;
-                    string saved = val.ToString().Trim().Trim('"');
-                    return string.Equals(saved, Application.ExecutablePath, StringComparison.OrdinalIgnoreCase);
+                    string saved = val.ToString();
+                    bool matched = saved.IndexOf(Application.ExecutablePath, StringComparison.OrdinalIgnoreCase) >= 0;
+                    if (matched && saved.IndexOf("--minimized", StringComparison.OrdinalIgnoreCase) < 0)
+                    {
+                        // 兼容旧版自启项：静默迁移补齐 --minimized 参数
+                        try
+                        {
+                            using (RegistryKey writeKey = Registry.CurrentUser.OpenSubKey(RunRegPath, true))
+                            {
+                                if (writeKey != null)
+                                {
+                                    writeKey.SetValue(RunValueName, "\"" + Application.ExecutablePath + "\" --minimized");
+                                }
+                            }
+                        }
+                        catch { }
+                    }
+                    return matched;
                 }
             }
             catch
@@ -395,8 +504,8 @@ namespace FolaWake
                     if (enable)
                     {
                         string exePath = Application.ExecutablePath;
-                        key.SetValue(RunValueName, "\"" + exePath + "\"");
-                        Log("已开启开机自动启动。");
+                        key.SetValue(RunValueName, "\"" + exePath + "\" --minimized");
+                        Log(I18n.T("已开启开机自动启动（静默进托盘）。", "Enabled Start with Windows (starts minimized to tray)."));
                     }
                     else
                     {
@@ -404,13 +513,13 @@ namespace FolaWake
                         {
                             key.DeleteValue(RunValueName);
                         }
-                        Log("已取消开机自动启动。");
+                        Log(I18n.T("已取消开机自动启动。", "Disabled Start with Windows."));
                     }
                 }
             }
             catch (Exception ex)
             {
-                Log("设置开机自启失败: " + ex.Message);
+                Log(I18n.T("设置开机自启失败: ", "Failed to update startup setting: ") + ex.Message);
                 _menuAutoStart.Checked = IsAutoStartEnabled();
             }
         }
@@ -423,6 +532,16 @@ namespace FolaWake
         private void ExitApp()
         {
             SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+            if (_showWindowWaitHandle != null)
+            {
+                try { _showWindowWaitHandle.Unregister(null); } catch { }
+                _showWindowWaitHandle = null;
+            }
+            if (_showWindowEvent != null)
+            {
+                try { _showWindowEvent.Dispose(); } catch { }
+                _showWindowEvent = null;
+            }
             _trayIcon.Visible = false;
             _engine.Dispose();
             _logForm.Dispose();

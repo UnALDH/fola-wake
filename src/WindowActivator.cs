@@ -133,7 +133,11 @@ namespace FolaWake
 
             if (hwnd == IntPtr.Zero)
             {
-                string msg = "未检测到正在运行的 " + procName + " 窗口，请先打开主程序。";
+                string msg = string.Format(
+                    I18n.T(
+                        "未检测到正在运行的 {0} 窗口，请先打开主程序。",
+                        "No running {0} window found. Please open the app first."),
+                    procName);
                 Log(logger, msg);
                 return new ActivationResult { Success = false, Message = msg };
             }
@@ -149,7 +153,9 @@ namespace FolaWake
                 }
                 catch (Exception ex)
                 {
-                    Log(logger, "CustomVoiceButtonRegex 正则语法无效，将使用默认规则: " + ex.Message);
+                    Log(logger, I18n.T(
+                        "CustomVoiceButtonRegex 正则语法无效，将使用默认规则: ",
+                        "Invalid CustomVoiceButtonRegex syntax, falling back to default rules: ") + ex.Message);
                 }
             }
 
@@ -211,14 +217,22 @@ namespace FolaWake
                 {
                     if (unmuteBtn != null)
                     {
-                        Log(logger, "检测到语音模式处于静音，正在自动取消静音...");
+                        Log(logger, I18n.T(
+                            "检测到语音模式处于静音，正在自动取消静音...",
+                            "Voice mode is muted, automatically unmuting..."));
                         if (InvokeButton(unmuteBtn, hwnd, isForeground))
                         {
                             if (config.PlayBeep) PlayWakeTone();
-                            return new ActivationResult { Success = true, Message = "已取消静音并切到前台" };
+                            return new ActivationResult
+                            {
+                                Success = true,
+                                Message = I18n.T("已取消静音并切到前台", "Unmuted and brought window to front")
+                            };
                         }
                     }
-                    string alreadyMsg = "语音模式已在运行中，已将窗口切到前台。";
+                    string alreadyMsg = I18n.T(
+                        "语音模式已在运行中，已将窗口切到前台。",
+                        "Voice mode is already active; brought window to front.");
                     Log(logger, alreadyMsg);
                     return new ActivationResult { Success = true, Message = alreadyMsg };
                 }
@@ -226,16 +240,36 @@ namespace FolaWake
                 if (startBtn != null)
                 {
                     string btnName = startBtn.Current.Name;
-                    Log(logger, "找到语音入口按钮 [" + btnName + "]，正在拉起语音模式...");
+                    Log(logger, string.Format(
+                        I18n.T(
+                            "找到语音入口按钮 [{0}]，正在拉起语音模式...",
+                            "Found voice button [{0}], activating voice mode..."),
+                        btnName));
                     if (InvokeButton(startBtn, hwnd, isForeground))
                     {
                         if (config.PlayBeep) PlayWakeTone();
-                        return new ActivationResult { Success = true, Message = "已唤醒语音模式 (" + btnName + ")" };
+                        return new ActivationResult
+                        {
+                            Success = true,
+                            Message = string.Format(
+                                I18n.T("已唤醒语音模式 ({0})", "Voice mode activated ({0})"),
+                                btnName)
+                        };
                     }
-                    return new ActivationResult { Success = false, Message = "未能触发按钮 [" + btnName + "]，请确认目标窗口未被全屏遮挡" };
+                    return new ActivationResult
+                    {
+                        Success = false,
+                        Message = string.Format(
+                            I18n.T(
+                                "未能触发按钮 [{0}]，请确认目标窗口未被全屏遮挡",
+                                "Failed to invoke button [{0}]. Please ensure the target window is not covered."),
+                            btnName)
+                    };
                 }
 
-                Log(logger, "未在当前窗口找到启动语音按钮，列出窗口下半区域按钮名称以便排查:");
+                Log(logger, I18n.T(
+                    "未在当前窗口找到启动语音按钮，列出窗口下半区域按钮名称以便排查:",
+                    "Voice start button not found in target window. Lower-half button names for troubleshooting:"));
                 double lowerThreshold = (!winRect.IsEmpty && winRect.Height > 0)
                     ? (winRect.Top + winRect.Height * 0.5)
                     : double.NegativeInfinity;
@@ -256,11 +290,15 @@ namespace FolaWake
                     catch { }
                 }
 
-                return new ActivationResult { Success = false, Message = "未在窗口中找到开启语音按钮（请看日志）" };
+                return new ActivationResult
+                {
+                    Success = false,
+                    Message = I18n.T("未在窗口中找到开启语音按钮（请看日志）", "Voice start button not found in window (check logs)")
+                };
             }
             catch (Exception ex)
             {
-                string err = "UI 自动化定位按钮异常: " + ex.Message;
+                string err = I18n.T("UI 自动化定位按钮异常: ", "UI Automation error while locating voice button: ") + ex.Message;
                 Log(logger, err);
                 return new ActivationResult { Success = false, Message = err };
             }
