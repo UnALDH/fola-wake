@@ -1,0 +1,25 @@
+{
+  "AppName": "FolaWake",
+  "UiLanguage": "auto",
+  "WakeWords": [
+    "Fola",
+    "Hey Fola",
+    "Hello Fola",
+    "Hi Fola",
+    "佛拉",
+    "福拉",
+    "弗拉",
+    "扶拉",
+    "嗨佛拉",
+    "你好佛拉",
+    "唤醒语音"
+  ],
+  "Culture": "auto",
+  "ConfidenceThreshold": 0.55,
+  "CooldownSeconds": 4,
+  "TargetProcessName": "Antigravity",
+  "CustomVoiceButtonRegex": "",
+  "PlayBeep": true,
+  "ShowTrayBalloonOnWake": false,
+  "LogBackgroundSpeech": false
+}
