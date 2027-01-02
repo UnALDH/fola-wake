@@ -2,8 +2,11 @@ name: Build and Release FolaWake
 
 on:
   push:
+    branches:
+      - main
     tags:
       - 'v*'
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -16,21 +19,28 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
 
-      - name: Build FolaWake.exe (zero external dependencies)
+      - name: Build FolaWake.exe (strict /warn:4 /warnaserror)
         shell: pwsh
         run: .\build.ps1
 
-      - name: Package release archive & SHA256
+      - name: Run zero-dependency regression tests
+        shell: pwsh
+        run: .\test.ps1
+
+      - name: Package release archive & SHA256 (UTF-8 no BOM + LF)
         shell: pwsh
         run: |
           $ver = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { 'dev' }
           $stage = "release-stage"
           New-Item -ItemType Directory -Path $stage -Force | Out-Null
-          Copy-Item "dist\FolaWake.exe", "dist\config.json", "README.md", "README_CN.md", "LICENSE" -Destination $stage
+          # 明确复制仓库根目录干净的 config.json 模板，杜绝打入本地脏 dist\config.json
+          Copy-Item "dist\FolaWake.exe", "config.json", "README.md", "README_CN.md", "LICENSE" -Destination $stage
           $zipName = "FolaWake-$ver-win-x64.zip"
           Compress-Archive -Path "$stage\*" -DestinationPath $zipName -Force
-          $hash = (Get-FileHash $zipName -Algorithm SHA256).Hash
-          "$hash  $zipName" | Out-File -FilePath "$zipName.sha256" -Encoding ascii
+          $hash = (Get-FileHash $zipName -Algorithm SHA256).Hash.ToLowerInvariant()
+          $shaContent = "$hash  $zipName`n"
+          $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+          [System.IO.File]::WriteAllText((Join-Path (Get-Location) "$zipName.sha256"), $shaContent, $utf8NoBom)
           echo "ZIP_NAME=$zipName" >> $env:GITHUB_ENV
 
       - name: Upload workflow artifact

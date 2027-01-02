@@ -17,8 +17,10 @@
   "Culture": "auto",
   "ConfidenceThreshold": 0.55,
   "CooldownSeconds": 4,
+  "EndSilenceTimeoutMs": 320,
   "TargetProcessName": "Antigravity",
   "CustomVoiceButtonRegex": "",
+  "ActivationHotkey": "",
   "PlayBeep": true,
   "ShowTrayBalloonOnWake": false,
   "LogBackgroundSpeech": false

@@ -1,8 +1,9 @@
 {
   "name": "fola-wake",
   "displayName": "FolaWake",
-  "version": "1.1.0",
-  "description": "Lightweight 100% local offline Windows voice wake-word tray utility for Antigravity — wake voice mode hands-free by saying Fola or any custom wake word.",
+  "version": "1.2.0",
+  "description": "Lightweight 100% local offline Windows voice wake-word tray utility for Antigravity — hands-free voice mode activation with dual-tab config hot-reload, live mic meter, one-click diagnostics, CoreAudio hot-plug self-healing, and UIA + optional hotkey fallback.",
+  "license": "MIT",
   "logo": "assets/fola-wake-icon.png",
   "author": {
     "name": "UnALDH",
@@ -10,9 +11,30 @@
   },
   "homepage": "https://github.com/UnALDH/fola-wake",
   "repository": "https://github.com/UnALDH/fola-wake",
+  "os": [
+    "win32"
+  ],
+  "keywords": [
+    "windows",
+    "voice",
+    "wake-word",
+    "offline",
+    "local",
+    "sapi",
+    "uiautomation",
+    "system-tray",
+    "hands-free",
+    "antigravity"
+  ],
+  "requirements": {
+    "os": "Windows 10 / 11",
+    "runtime": ".NET Framework 4.x (built-in on Windows)",
+    "speech": "Windows Offline Speech Recognition Pack (System.Speech)"
+  },
   "suggestedPrompts": [
     "Build and start FolaWake local offline voice wake-word app on my Windows PC",
-    "Change my FolaWake wake word and adjust sensitivity in config.json",
-    "Troubleshoot FolaWake microphone or Windows offline speech recognition setup"
+    "Customize my FolaWake wake words, silence timeout, or fallback hotkey in config.json",
+    "Check installed Windows offline speech packs and troubleshoot FolaWake microphone or UIPI issues",
+    "Run FolaWake regression tests and hot-update FolaWake.exe with build.ps1 -StopExisting"
   ]
 }
